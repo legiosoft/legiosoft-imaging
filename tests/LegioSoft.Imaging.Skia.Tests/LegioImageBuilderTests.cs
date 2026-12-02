@@ -277,7 +277,7 @@ public class LegioImageBuilderTests
         var builder = LegioImageBuilder.Load(imageData);
 
         Assert.Throws<ArgumentException>(() => builder.Blur(0));
-        Assert.Throws<ArgumentException>(() => builder.Blur(21));
+        Assert.Throws<ArgumentException>(() => builder.Blur(101));
     }
 
     [Fact]

@@ -124,7 +124,8 @@ internal static class ImageMetadataReader
                 Height = codec.Info.Height,
                 Format = format,
                 HasAlpha = codec.Info.AlphaType != SKAlphaType.Opaque,
-                ByteSize = byteSize
+                ByteSize = byteSize,
+                Orientation = ToOrientation(codec.EncodedOrigin)
             };
 
             ValidateImageDimensions(info.Width, info.Height);
@@ -219,6 +220,17 @@ internal static class ImageMetadataReader
                 $"Unsupported format: {codec.EncodedFormat}. " +
                 $"Only PNG, JPEG, and WebP formats are supported.")
         };
+    }
+
+    /// <summary>
+    /// Maps Skia's encoded origin (same numbering as EXIF) to the Core orientation enum.
+    /// </summary>
+    private static LegioImageOrientation ToOrientation(SKEncodedOrigin origin)
+    {
+        var value = (int)origin;
+        return value is >= 1 and <= 8
+            ? (LegioImageOrientation)value
+            : LegioImageOrientation.TopLeft;
     }
 
     /// <summary>

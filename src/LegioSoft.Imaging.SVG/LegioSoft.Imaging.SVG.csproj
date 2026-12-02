@@ -11,6 +11,9 @@
     </Description>
     <PackageTags>image;processing;SVG;SkiaSharp;parser;renderer;vector-graphics;scalable-vector-graphics;converter;cross-platform;XML</PackageTags>
     <PackageReleaseNotes>
+      1.1.0
+      - Uses SkiaSharp 3.119.2, the same version as LegioSoft.Imaging.Skia
+
       Initial release of LegioSoft.Imaging.SVG.
 
       Features:
@@ -27,10 +30,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="SkiaSharp" Version="2.88.6" />
-    <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="2.88.6" />
-    <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="2.88.6" />
-    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="2.88.6" />
+    <PackageReference Include="SkiaSharp" Version="3.119.2" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="3.119.2" />
+    <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="3.119.2" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.2" />
   </ItemGroup>
 
   <ItemGroup>

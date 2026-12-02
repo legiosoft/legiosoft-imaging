@@ -9,7 +9,7 @@ dotnet add package LegioSoft.Imaging.Core
 dotnet add package LegioSoft.Imaging.WebP
 ```
 
-WebP encoding/decoding using native libwebp 1.6.0. ~500KB.
+WebP encoding/decoding using native libwebp 1.6.0.
 
 ### LegioSoft.Imaging.Skia
 
@@ -17,7 +17,7 @@ WebP encoding/decoding using native libwebp 1.6.0. ~500KB.
 dotnet add package LegioSoft.Imaging.Skia
 ```
 
-Full image processing with SkiaSharp 2.88.6. ~565KB.
+Full image processing with SkiaSharp 3.119.2.
 
 ### LegioSoft.Imaging.Core
 
@@ -25,7 +25,14 @@ Full image processing with SkiaSharp 2.88.6. ~565KB.
 dotnet add package LegioSoft.Imaging.Core
 ```
 
-Core interfaces and types. ~20KB.
+Core interfaces and types. No dependencies.
+
+### LegioSoft.Imaging.SVG
+
+SVG parsing and rendering to `SKBitmap` with SkiaSharp 3.119.2. Not published to NuGet yet and not part of
+`LegioSoft.sln`; build or pack `src/LegioSoft.Imaging.SVG` directly.
+
+There is no all-in-one `LegioSoft.Imaging` package; reference the packages you need.
 
 ## Platform Support
 

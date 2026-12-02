@@ -28,10 +28,11 @@ public class LegioScaleModeTests
     {
         var modes = Enum.GetValues<LegioScaleMode>();
 
-        Assert.Equal(3, modes.Length);
+        Assert.Equal(4, modes.Length);
         Assert.Contains(LegioScaleMode.Fit, modes);
         Assert.Contains(LegioScaleMode.Fill, modes);
         Assert.Contains(LegioScaleMode.Stretch, modes);
+        Assert.Contains(LegioScaleMode.Pad, modes);
     }
 }
 
@@ -152,6 +153,54 @@ public class LegioImageInfoTests
         Assert.Equal(LegioImageFormat.Jpeg, info.Format);
         Assert.False(info.HasAlpha);
         Assert.Equal(102400, info.ByteSize);
+    }
+}
+
+public class LegioImageOrientationTests
+{
+    [Fact]
+    public void LegioImageInfo_DefaultsToUpright()
+    {
+        var info = new LegioImageInfo { Width = 400, Height = 300 };
+
+        Assert.Equal(LegioImageOrientation.TopLeft, info.Orientation);
+        Assert.False(info.OrientationSwapsDimensions);
+        Assert.Equal(400, info.UprightWidth);
+        Assert.Equal(300, info.UprightHeight);
+    }
+
+    [Theory]
+    [InlineData(LegioImageOrientation.TopLeft, false)]
+    [InlineData(LegioImageOrientation.TopRight, false)]
+    [InlineData(LegioImageOrientation.BottomRight, false)]
+    [InlineData(LegioImageOrientation.BottomLeft, false)]
+    [InlineData(LegioImageOrientation.LeftTop, true)]
+    [InlineData(LegioImageOrientation.RightTop, true)]
+    [InlineData(LegioImageOrientation.RightBottom, true)]
+    [InlineData(LegioImageOrientation.LeftBottom, true)]
+    public void LegioImageInfo_UprightSize_FollowsOrientation(LegioImageOrientation orientation, bool swaps)
+    {
+        var info = new LegioImageInfo { Width = 400, Height = 300, Orientation = orientation };
+
+        Assert.Equal(swaps, info.OrientationSwapsDimensions);
+        Assert.Equal(swaps ? 300 : 400, info.UprightWidth);
+        Assert.Equal(swaps ? 400 : 300, info.UprightHeight);
+    }
+
+    [Fact]
+    public void LegioImageOrientation_MatchesExifValues()
+    {
+        Assert.Equal(1, (int)LegioImageOrientation.TopLeft);
+        Assert.Equal(6, (int)LegioImageOrientation.RightTop);
+        Assert.Equal(8, (int)LegioImageOrientation.LeftBottom);
+        Assert.Equal(8, Enum.GetValues<LegioImageOrientation>().Length);
+    }
+
+    [Fact]
+    public void LegioAnchor_DefaultsToCenter()
+    {
+        Assert.Equal(LegioAnchor.Center, default(LegioAnchor));
+        Assert.Equal(9, Enum.GetValues<LegioAnchor>().Length);
     }
 }
 

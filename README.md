@@ -4,45 +4,47 @@ Modular .NET image processing library.
 
 ## Installation
 
-### All Features
-
-```bash
-dotnet add package LegioSoft.Imaging
-```
-
-### WebP Only (~500KB)
+### WebP Only
 
 ```bash
 dotnet add package LegioSoft.Imaging.Core
 dotnet add package LegioSoft.Imaging.WebP
 ```
 
-### Full Processing (~565KB)
+### Full Processing
 
 ```bash
 dotnet add package LegioSoft.Imaging.Skia
 ```
 
+There is no all-in-one `LegioSoft.Imaging` package (the meta package was removed and is not published);
+reference the packages you need.
+
 **Supported Frameworks**: .NET 6.0, 7.0, 8.0, 9.0, 10.0
 
 ## Skia Package
 
-Full-featured image processing with fluent builder API.
+Full-featured image processing with fluent builder API. Complete guide: [Skia manual](docs/SKIA_MANUAL.md).
+
+> **Breaking change in 1.1.0:** `Resize(w, h, mode)` now honors `mode`, and the default mode is `Fit`
+> (keeps the aspect ratio). In 1.0.x every call stretched to exactly w x h; pass `LegioScaleMode.Stretch`
+> to keep that behaviour. See [Upgrading from 1.0.x](docs/SKIA_MANUAL.md#upgrading-from-10x).
 
 ### Quick Start
 
 ```csharp
+using LegioSoft.Imaging.Core.Enums;
 using LegioSoft.Imaging.Skia;
 
-// Load, process, save
+// Load, process, save (format from the file extension)
 LegioImageBuilder.Load("photo.jpg")
-    .Resize(800, 600)
+    .AutoOrient()
+    .Fit(1920, 1080)
     .Save("output.jpg");
 
 // Multiple operations
 LegioImageBuilder.Load("image.png")
-    .Resize(1920, 1080, LegioScaleMode.Fit)
-    .Crop(100, 100, 400, 400)
+    .Fill(800, 800)
     .Rotate(90)
     .Grayscale()
     .Save("processed.jpg", LegioImageFormat.Jpeg, 90);
@@ -56,57 +58,88 @@ LegioImageBuilder.Load("image.jpg")
 LegioImageBuilder.Load(File.ReadAllBytes("image.jpg"))
 LegioImageBuilder.Load(stream)
 
-// Get metadata
+// Get metadata (header only)
 var info = LegioImageBuilder.Load("image.jpg").GetInfo();
 // info.Width, info.Height, info.Format, info.HasAlpha, info.ByteSize
+// info.Orientation (EXIF), info.UprightWidth, info.UprightHeight
 ```
 
 ### Resize
 
 ```csharp
-// Exact dimensions
-.Resize(800, 600)
+.Resize(800, 600)                          // Fit (default): within bounds, keeps aspect ratio
+.Resize(800, 600, LegioScaleMode.Fill)     // exactly 800x600: cover + center crop
+.Resize(800, 600, LegioScaleMode.Pad)      // exactly 800x600: fit + center on a transparent canvas
+.Resize(800, 600, LegioScaleMode.Stretch)  // exactly 800x600, aspect ratio ignored
 
-// Scale modes
-.Resize(800, 600, LegioScaleMode.Fit)      // Fit within bounds
-.Resize(800, 600, LegioScaleMode.Fill)     // Fill bounds (may crop)
-.Resize(800, 600, LegioScaleMode.Stretch)  // Stretch to exact size
+.Fit(1280, 1280, allowUpscale: false)      // only shrink (default true: smaller images are enlarged)
+.Fill(640, 640, LegioAnchor.Top)           // choose the kept region
+.Pad(1280, 1280, SKColor.Parse("F7FBF8"))  // background color
 
 // Maintain aspect ratio
-.ResizeToWidth(1200)  // Scale to 1200px wide
-.ResizeToHeight(800)   // Scale to 800px tall
-.Scale(0.5)            // Half size
+.ResizeToWidth(1200)
+.ResizeToHeight(800)
+.Scale(0.5)
 
 // Resize quality
 .Resize(800, 600, quality: LegioResizeQuality.High)
 ```
 
-**Quality Levels**: Low (fast), Medium (balanced), High (default), Maximum (best quality, slower)
+**Quality Levels**: Low (bilinear), Medium (mipmapped bilinear), High (default: exact 2:1 box halving + Mitchell cubic; sharp, little aliasing), Maximum (currently same as High)
 
-### Crop, Rotate, Flip
+When the chain starts with a resize (optionally after `AutoOrient`/`Rotate`/`Flip`/one `Crop`), JPEG and WebP images are decoded directly at a reduced size that is never smaller than the output.
+
+### Orientation, Crop, Rotate, Flip
 
 ```csharp
+.AutoOrient()                         // apply EXIF orientation (all 8 values); call it first
 .Crop(100, 100, 400, 400)
-.Rotate(90)                           // 0, 90, 180, or 270
+.Rotate(90)                           // clockwise: 0, 90, 180, or 270
 .Flip(horizontal: true, vertical: false)
 ```
+
+Without `AutoOrient()` images are processed as stored. Orientation is read from JPEG and WebP EXIF; PNG `eXIf` is ignored.
+
+### Limits
+
+```csharp
+// Reject oversized uploads from the header, before decoding
+var builder = LegioImageBuilder.Load(upload, new LegioImageLimits { MaxMegapixels = 40 });
+```
+
+Independently, no bitmap larger than 16,384 px per side or 512 MB is ever allocated (`InvalidOperationException`).
 
 ### Filters & Color
 
 ```csharp
 .Grayscale()
 .Sepia()
-.Blur(5)          // Radius 1-20, default 5
+.Blur(42f)        // Gaussian sigma 0.1-250 (clamped edges, fast path for large sigmas)
+.Blur(5)          // int overload, same scale, 1-100, default 5
 .Sharpen(50)      // Amount 0-100, default 50
 .Brightness(30)   // Range -255 to 255
 .Contrast(20)     // Range -100 to 100
 .Invert()
 ```
 
+### Custom Steps and Raw Output
+
+```csharp
+.Apply(bitmap => DoSomething(bitmap))   // SkiaSharp step; the input is disposed unless returned
+using SKBitmap bitmap = builder.ToBitmap();
+using SKImage image = builder.ToImage();
+```
+
+### Colors
+
+Images are decoded into sRGB (Display P3 / Adobe RGB profiles are converted), stay sRGB through every
+operation, and are written as sRGB without an ICC profile. JPEG output of transparent images is flattened
+onto white, or onto `.Background(color)`.
+
 ### Quality
 
 ```csharp
-.Quality(85)  // 0-100
+.Quality(85)  // 0-100, default 90
 ```
 
 **Recommended ranges:**
@@ -117,7 +150,7 @@ var info = LegioImageBuilder.Load("image.jpg").GetInfo();
 ### Save
 
 ```csharp
-// Auto-detect format from extension
+// Format from extension (.jpg/.jpeg, .png, .webp; otherwise the input format)
 .Save("output.jpg")
 
 // Specify format
@@ -127,10 +160,10 @@ var info = LegioImageBuilder.Load("image.jpg").GetInfo();
 .Save("output.jpg", LegioImageFormat.Jpeg, 90)
 
 // As byte array
-byte[] data = SaveAs(LegioImageFormat.Jpeg, 90);
+byte[] data = builder.SaveAs(LegioImageFormat.Jpeg, 90);
 
 // As stream
-using var stream = SaveAsStream(LegioImageFormat.Png);
+using var stream = builder.SaveAsStream(LegioImageFormat.Png);
 ```
 
 ## WebP Package
@@ -210,9 +243,9 @@ string version = WebPImage.GetVersion(); // "1.6.0"
 ## Core Package
 
 ```csharp
-using LegioSoft.Imaging.Core;
+using LegioSoft.Imaging.Core.Classes;
 
-// Detect format (supports: PNG, JPEG, WebP)
+// Detect format by signature (PNG, JPEG, WebP, BMP, GIF)
 var imageData = File.ReadAllBytes("image.jpg");
 var format = FormatDetector.DetectFormat(imageData);
 ```
@@ -232,7 +265,8 @@ LegioImageBuilder.Load("photo.jpg")
 
 ```csharp
 LegioImageBuilder.Load("photo.jpg")
-    .Resize(500, 500, LegioScaleMode.Fill)
+    .AutoOrient()
+    .Fill(500, 500)
     .Brightness(10)
     .Contrast(15)
     .Save("profile.jpg", LegioImageFormat.Jpeg, 90);
@@ -262,12 +296,14 @@ foreach (var file in Directory.GetFiles("input", "*.jpg"))
 
 ## Packages
 
-| Package | Size | Purpose |
-|---------|------|---------|
-| LegioSoft.Imaging | All-in-one | Core + WebP + Skia |
-| LegioSoft.Imaging.Skia | ~565KB | Full image processing |
-| LegioSoft.Imaging.WebP | ~500KB | WebP encode/decode |
-| LegioSoft.Imaging.Core | ~20KB | Interfaces and types |
+| Package | Depends on | Purpose |
+|---------|------------|---------|
+| LegioSoft.Imaging.Skia | Core, SkiaSharp 3.119.2 | Full image processing |
+| LegioSoft.Imaging.WebP | Core, bundled native libwebp 1.6.0 | WebP encode/decode |
+| LegioSoft.Imaging.Core | - | Interfaces and types |
+| LegioSoft.Imaging.SVG | SkiaSharp 3.119.2 | SVG rendering (not published; not in `LegioSoft.sln`) |
+
+There is no all-in-one `LegioSoft.Imaging` package.
 
 ## Formats
 

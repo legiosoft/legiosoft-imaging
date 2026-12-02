@@ -15,6 +15,9 @@
       imaging;graphics;multimedia
     </PackageTags>
     <PackageReleaseNotes>
+      1.1.0
+      - Removed the unused System.Drawing.Common dependency
+
       Initial beta release of LegioSoft.Imaging.WebP.
 
       Features:
@@ -41,10 +44,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\LegioSoft.Imaging.Core\LegioSoft.Imaging.Core.csproj" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(TargetFramework)' == 'net6.0' Or '$(TargetFramework)' == 'net7.0' Or '$(TargetFramework)' == 'net8.0' Or '$(TargetFramework)' == 'net9.0' Or '$(TargetFramework)' == 'net10.0'">
-    <PackageReference Include="System.Drawing.Common" Version="10.0.3" />
   </ItemGroup>
 
   <ItemGroup>

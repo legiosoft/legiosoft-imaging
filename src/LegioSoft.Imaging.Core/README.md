@@ -11,15 +11,15 @@ dotnet add package LegioSoft.Imaging.Core
 ## Features
 
 - **Core Interfaces** - ILegioImageEncoder, ILegioImageDecoder, ILegioImageResizer, ILegioImageCropper, ILegioImageTransformer, ILegioImageFilter
-- **Enums** - LegioImageFormat, LegioScaleMode, LegioResizeQuality, LegioEncodingQuality, LegioTransformType, LegioFilterType
-- **Base Types** - LegioImageInfo class for image metadata
+- **Enums** - LegioImageFormat, LegioScaleMode, LegioAnchor, LegioImageOrientation, LegioResizeQuality, LegioEncodingQuality, LegioTransformType, LegioFilterType
+- **Base Types** - LegioImageInfo class for image metadata (including EXIF orientation and upright size)
 
 ## Core Types
 
 ### Classes
 
 - `FormatDetector` - Securely detect image format from byte arrays with validation
-- `LegioImageInfo` - Image metadata (width, height, format, alpha channel, byte size)
+- `LegioImageInfo` - Image metadata (stored width/height, format, alpha channel, byte size, EXIF `Orientation`, `UprightWidth`/`UprightHeight`)
 
 ### Interfaces
 
@@ -33,7 +33,9 @@ dotnet add package LegioSoft.Imaging.Core
 ### Enums
 
 - `LegioImageFormat` - PNG, JPEG, WebP, BMP, GIF
-- `LegioScaleMode` - Fit, Fill, Stretch
+- `LegioScaleMode` - Fit, Fill (cover + crop), Stretch, Pad (contain)
+- `LegioAnchor` - Center, Top, Bottom, Left, Right and the four corners (kept region for Fill, placement for Pad)
+- `LegioImageOrientation` - The eight EXIF orientations (values 1-8)
 - `LegioResizeQuality` - Low, Medium, High, Maximum
 - `LegioEncodingQuality` - Quality levels for encoding
 - `LegioTransformType` - Rotation transformations
@@ -44,7 +46,8 @@ dotnet add package LegioSoft.Imaging.Core
 Use this package to reference core types without bringing in image processing dependencies:
 
 ```csharp
-using LegioSoft.Imaging.Core;
+using LegioSoft.Imaging.Core.Classes;
+using LegioSoft.Imaging.Core.Enums;
 
 // Detect image format from byte array
 var imageData = File.ReadAllBytes("image.jpg");
@@ -58,8 +61,10 @@ var info = new LegioImageInfo
     Height = 1080,
     Format = LegioImageFormat.Jpeg,
     HasAlpha = false,
-    ByteSize = 102400
+    ByteSize = 102400,
+    Orientation = LegioImageOrientation.RightTop
 };
+// info.UprightWidth == 1080, info.UprightHeight == 1920 (EXIF 6 swaps width and height)
 
 // Use enums for settings
 var mode = LegioScaleMode.Fit;

@@ -42,23 +42,41 @@ internal static class ImageCropper
     {
         if (source == null) throw new ArgumentNullException(nameof(source));
 
+        ValidateCrop(source.Width, source.Height, x, y, width, height);
+
+        using var subset = new SKBitmap();
+        if (!source.ExtractSubset(subset, SKRectI.Create(x, y, width, height)))
+            throw new InvalidOperationException("Failed to extract the crop area");
+
+        var cropped = BitmapFactory.Allocate(source.Info.WithSize(width, height));
+        try
+        {
+            using var subsetPixels = subset.PeekPixels()
+                                     ?? throw new InvalidOperationException("Failed to read the crop area");
+            if (!subsetPixels.ReadPixels(cropped.Info, cropped.GetPixels(), cropped.RowBytes))
+                throw new InvalidOperationException("Failed to copy the crop area");
+        }
+        catch
+        {
+            cropped.Dispose();
+            throw;
+        }
+
+        return cropped;
+    }
+
+    /// <summary>
+    /// Validates a crop rectangle against the image size.
+    /// </summary>
+    /// <exception cref="ArgumentException">Thrown when crop parameters are invalid or outside the image.</exception>
+    public static void ValidateCrop(int sourceWidth, int sourceHeight, int x, int y, int width, int height)
+    {
         if (x < 0 || y < 0 || width <= 0 || height <= 0)
             throw new ArgumentException("Invalid crop parameters");
 
-        if (x >= source.Width || y >= source.Height)
+        if (x >= sourceWidth || y >= sourceHeight)
             throw new ArgumentException("Crop origin is outside image bounds");
-        if (width > source.Width - x || height > source.Height - y)
+        if (width > sourceWidth - x || height > sourceHeight - y)
             throw new ArgumentException("Crop area extends beyond image bounds");
-
-        var cropped = new SKBitmap(width, height);
-
-        if (cropped.Handle == IntPtr.Zero)
-            throw new InvalidOperationException("Failed to allocate memory for cropped bitmap");
-
-        using var canvas = new SKCanvas(cropped);
-        canvas.Clear(SKColors.Transparent);
-        canvas.DrawBitmap(source, new SKPoint(-x, -y));
-
-        return cropped;
     }
 }

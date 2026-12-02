@@ -54,24 +54,39 @@ internal static class ImageLoader
     /// Loads an image from byte array with full validation.
     /// </summary>
     /// <param name="imageData">Image data to decode.</param>
-    /// <returns>Decoded SKBitmap. Caller is responsible for disposal.</returns>
+    /// <returns>Decoded SKBitmap (sRGB, 32-bit). Caller is responsible for disposal.</returns>
     /// <exception cref="ArgumentException">Thrown when imageData is null or empty.</exception>
     /// <exception cref="InvalidOperationException">Thrown when image format is not supported or dimensions exceed limits.</exception>
     /// <exception cref="OutOfMemoryException">Thrown when image would require excessive memory.</exception>
     public static SKBitmap LoadBitmap(byte[] imageData)
     {
+        using var codec = CreateCodec(imageData);
+        return Decode(codec);
+    }
+
+    /// <summary>
+    /// Creates a codec over an in-memory image without decoding any pixels.
+    /// </summary>
+    /// <param name="imageData">Encoded image data.</param>
+    /// <returns>A codec that owns a copy of the data. Caller is responsible for disposal.</returns>
+    /// <exception cref="ArgumentException">Thrown when imageData is null or empty.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the data is not a decodable image.</exception>
+    internal static SKCodec CreateCodec(byte[] imageData)
+    {
         if (imageData == null || imageData.Length == 0)
             throw new ArgumentException("Image data cannot be null or empty", nameof(imageData));
 
-        using var ms = new MemoryStream(imageData, writable: false);
-        return LoadBitmap(ms);
+        using var data = SKData.CreateCopy(imageData);
+        return SKCodec.Create(data)
+               ?? throw new InvalidOperationException(
+                   "Unable to decode image data. Unsupported format or corrupted file.");
     }
 
     /// <summary>
     /// Loads an image from a stream.
     /// </summary>
     /// <param name="stream">Readable stream containing image data.</param>
-    /// <returns>Decoded SKBitmap. Caller is responsible for disposal.</returns>
+    /// <returns>Decoded SKBitmap (sRGB, 32-bit). Caller is responsible for disposal.</returns>
     /// <exception cref="ArgumentNullException">Thrown when stream is null.</exception>
     /// <exception cref="ArgumentException">Thrown when stream is not readable.</exception>
     /// <exception cref="InvalidOperationException">Thrown when image format is not supported or dimensions exceed limits.</exception>
@@ -108,33 +123,7 @@ internal static class ImageLoader
                 throw new InvalidOperationException(
                     "Unable to decode image data. Unsupported format or corrupted file.");
 
-            ValidateImageDimensions(codec.Info);
-
-            var bitmap = new SKBitmap(codec.Info);
-
-            if (bitmap.Handle == IntPtr.Zero)
-            {
-                throw new InvalidOperationException(
-                    "Failed to allocate memory for image bitmap.");
-            }
-
-            try
-            {
-                var result = codec.GetPixels(codec.Info, bitmap.GetPixels());
-
-                if (result != SKCodecResult.Success)
-                {
-                    throw new InvalidOperationException(
-                        $"Failed to decode image: Codec returned {result}");
-                }
-            }
-            catch
-            {
-                bitmap.Dispose();
-                throw;
-            }
-
-            return bitmap;
+            return Decode(codec);
         }
         finally
         {
@@ -152,6 +141,140 @@ internal static class ImageLoader
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Decodes the codec's image into a 32-bit premultiplied (or opaque) sRGB bitmap.
+    /// </summary>
+    /// <param name="codec">Codec to decode from.</param>
+    /// <param name="size">Optional decode size. Must be a size returned by <see cref="SKCodec.GetScaledDimensions"/>;
+    /// defaults to the full image size.</param>
+    /// <returns>Decoded bitmap. Caller is responsible for disposal.</returns>
+    /// <remarks>
+    /// Embedded ICC profiles (Display P3, Adobe RGB, ...) are honored: Skia converts the pixels to sRGB while
+    /// decoding, so wide-gamut photos keep their colors. Untagged images are treated as sRGB.
+    /// EXIF orientation is not applied here.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Thrown when dimensions exceed limits or decoding fails.</exception>
+    /// <exception cref="OutOfMemoryException">Thrown when image would require excessive memory.</exception>
+    internal static SKBitmap Decode(SKCodec codec, SKSizeI? size = null)
+    {
+        if (codec == null)
+            throw new ArgumentNullException(nameof(codec));
+
+        ValidateImageDimensions(codec.Info);
+
+        var dimensions = size ?? codec.Info.Size;
+        var alphaType = codec.Info.AlphaType == SKAlphaType.Opaque ? SKAlphaType.Opaque : SKAlphaType.Premul;
+        var info = new SKImageInfo(dimensions.Width, dimensions.Height, SKImageInfo.PlatformColorType, alphaType,
+            SKColorSpace.CreateSrgb());
+
+        var bitmap = BitmapFactory.Allocate(info);
+
+        try
+        {
+            var result = codec.GetPixels(info, bitmap.GetPixels());
+
+            if (result != SKCodecResult.Success)
+            {
+                throw new InvalidOperationException(
+                    $"Failed to decode image: Codec returned {result}");
+            }
+        }
+        catch
+        {
+            bitmap.Dispose();
+            throw;
+        }
+
+        return bitmap;
+    }
+
+    /// <summary>
+    /// Decodes at a reduced size, falling back to a full-size decode when the codec cannot produce that size
+    /// (some codecs or files, e.g. unusual WebP variants, reject scaled decoding).
+    /// </summary>
+    /// <param name="codec">Codec to decode from.</param>
+    /// <param name="size">Reduced size from <see cref="ChooseScaledSize"/>.</param>
+    /// <param name="reduced">Whether the reduced decode succeeded.</param>
+    /// <returns>Decoded bitmap. Caller is responsible for disposal.</returns>
+    internal static SKBitmap DecodeReducedOrFull(SKCodec codec, SKSizeI size, out bool reduced)
+    {
+        try
+        {
+            var bitmap = Decode(codec, size);
+            reduced = true;
+            return bitmap;
+        }
+        catch (InvalidOperationException)
+        {
+            reduced = false;
+            return Decode(codec);
+        }
+    }
+
+    /// <summary>
+    /// Gets how image content maps onto a reduced decode: reduced coordinate = full coordinate x scale.
+    /// </summary>
+    /// <remarks>
+    /// JPEG scales by exactly n/8 while the reduced size is rounded up (the last pixel is partial), so the
+    /// scale is not reduced size / full size. Other codecs resample to the requested size exactly.
+    /// </remarks>
+    internal static (float X, float Y) GetContentScale(SKCodec codec, SKSizeI size)
+    {
+        var full = codec.Info.Size;
+        if (codec.EncodedFormat == SKEncodedImageFormat.Jpeg)
+        {
+            for (var numerator = 1; numerator <= 8; numerator++)
+            {
+                if (CeilDiv(full.Width * (long)numerator, 8) == size.Width &&
+                    CeilDiv(full.Height * (long)numerator, 8) == size.Height)
+                {
+                    return (numerator / 8f, numerator / 8f);
+                }
+            }
+        }
+
+        return ((float)size.Width / full.Width, (float)size.Height / full.Height);
+    }
+
+    private static long CeilDiv(long value, long divisor) => (value + divisor - 1) / divisor;
+
+    /// <summary>
+    /// Picks the smallest size the codec can decode to directly (JPEG: n/8 scaling, WebP: any scale) that is
+    /// still at least <paramref name="minimumScale"/> of the full size on both axes.
+    /// </summary>
+    /// <param name="codec">Codec to query.</param>
+    /// <param name="minimumScale">Smallest acceptable scale (0-1) relative to the full size.</param>
+    /// <returns>The decode size, or null when the codec cannot decode smaller than full size.</returns>
+    internal static SKSizeI? ChooseScaledSize(SKCodec codec, double minimumScale)
+    {
+        if (codec == null)
+            throw new ArgumentNullException(nameof(codec));
+
+        var full = codec.Info.Size;
+        if (minimumScale >= 1 || full.Width <= 0 || full.Height <= 0)
+            return null;
+
+        const double tolerance = 1e-6;
+        for (var numerator = 1; numerator < 8; numerator++)
+        {
+            var scale = numerator / 8f;
+            if (scale + tolerance < minimumScale)
+                continue;
+
+            var scaled = codec.GetScaledDimensions(scale);
+            if (scaled.Width <= 0 || scaled.Height <= 0 || scaled == full)
+                continue;
+
+            if ((double)scaled.Width / full.Width + tolerance >= minimumScale &&
+                (double)scaled.Height / full.Height + tolerance >= minimumScale)
+            {
+                return scaled;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

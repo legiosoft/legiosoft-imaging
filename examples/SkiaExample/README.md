@@ -73,6 +73,11 @@ var fill = LegioImageBuilder.Load("image.jpg")
 var stretch = LegioImageBuilder.Load("image.jpg")
     .Resize(800, 600, LegioScaleMode.Stretch)
     .Save("stretch.jpg", LegioImageFormat.Jpeg, 85);
+
+// Pad: Maintain aspect ratio, fit, then center on an 800x600 canvas
+LegioImageBuilder.Load("image.jpg")
+    .Pad(800, 600, SKColors.White)
+    .Save("pad.jpg", LegioImageFormat.Jpeg, 85);
 ```
 
 ### Crop
@@ -125,7 +130,7 @@ var sepia = LegioImageBuilder.Load("image.jpg")
     .Sepia()
     .Save("sepia.jpg", LegioImageFormat.Jpeg, 85);
 
-// Blur (radius: 1-20)
+// Blur (Gaussian sigma: int 1-100, or float 0.1-250 such as .Blur(42f))
 var blurred = LegioImageBuilder.Load("image.jpg")
     .Blur(5)
     .Save("blurred.jpg", LegioImageFormat.Jpeg, 85);
@@ -306,8 +311,8 @@ foreach (var file in Directory.GetFiles("input", "*.jpg"))
 
 | Parameter | Range | Default |
 |-----------|-------|---------|
-| Quality | 0-100 | 75 |
-| Blur radius | 1-20 | 5 |
+| Quality | 0-100 | 90 |
+| Blur sigma (`Blur(int)` / `Blur(float)`) | 1-100 / 0.1-250 | 5 |
 | Sharpen amount | 0-100 | 50 |
 | Brightness | -255 to 255 | 0 |
 | Contrast | -100 to 100 | 0 |

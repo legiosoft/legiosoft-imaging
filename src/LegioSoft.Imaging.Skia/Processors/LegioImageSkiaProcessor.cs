@@ -25,9 +25,7 @@ internal class LegioImageSkiaProcessor : ILegioImageResizer, ILegioImageCropper,
             inputStream.Position = 0;
 
         using var bitmap = ImageLoader.LoadBitmap(inputStream);
-        var (targetWidth, targetHeight) =
-            ImageResizer.CalculateTargetDimensions(bitmap.Width, bitmap.Height, width, height, mode);
-        using var resized = ImageResizer.ResizeBitmap(bitmap, targetWidth, targetHeight, quality);
+        using var resized = ImageResizer.ResizeBitmap(bitmap, width, height, mode, quality);
 
         if (outputStream != null)
         {

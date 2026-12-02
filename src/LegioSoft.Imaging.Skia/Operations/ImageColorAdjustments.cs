@@ -1,3 +1,4 @@
+using LegioSoft.Imaging.Skia.Core;
 using SkiaSharp;
 
 namespace LegioSoft.Imaging.Skia.Operations;
@@ -32,16 +33,12 @@ internal static class ImageColorAdjustments
 
         if (amount == 0)
         {
-            var copy = new SKBitmap(source.Info);
-            if (copy.Handle == IntPtr.Zero)
-                throw new InvalidOperationException("Failed to allocate bitmap memory.");
+            var copy = BitmapFactory.Allocate(source.Info);
             source.CopyTo(copy, source.Info.ColorType);
             return copy;
         }
 
-        var brightnessBitmap = new SKBitmap(source.Info);
-        if (brightnessBitmap.Handle == IntPtr.Zero)
-            throw new InvalidOperationException("Failed to allocate bitmap memory.");
+        var brightnessBitmap = BitmapFactory.Allocate(source.Info);
 
         using var canvas = new SKCanvas(brightnessBitmap);
         using var paint = new SKPaint();
@@ -83,16 +80,12 @@ internal static class ImageColorAdjustments
 
         if (amount == 0)
         {
-            var copy = new SKBitmap(source.Info);
-            if (copy.Handle == IntPtr.Zero)
-                throw new InvalidOperationException("Failed to allocate bitmap memory.");
+            var copy = BitmapFactory.Allocate(source.Info);
             source.CopyTo(copy, source.Info.ColorType);
             return copy;
         }
 
-        var contrastBitmap = new SKBitmap(source.Info);
-        if (contrastBitmap.Handle == IntPtr.Zero)
-            throw new InvalidOperationException("Failed to allocate bitmap memory.");
+        var contrastBitmap = BitmapFactory.Allocate(source.Info);
 
         using var canvas = new SKCanvas(contrastBitmap);
         using var paint = new SKPaint();
@@ -128,9 +121,7 @@ internal static class ImageColorAdjustments
         if (source == null)
             throw new ArgumentNullException(nameof(source));
 
-        var invertBitmap = new SKBitmap(source.Info);
-        if (invertBitmap.Handle == IntPtr.Zero)
-            throw new InvalidOperationException("Failed to allocate bitmap memory.");
+        var invertBitmap = BitmapFactory.Allocate(source.Info);
 
         using var canvas = new SKCanvas(invertBitmap);
         using var paint = new SKPaint();

@@ -7,25 +7,19 @@
     <OutputType>Library</OutputType>
     <PackageId>LegioSoft.Imaging.Core</PackageId>
     <Description>
-      Core interfaces, enums, and base types for LegioSoft.Imaging. Extremely lightweight library containing only shared types (ILegioImageEncoder, ILegioImageDecoder, ILegioImageResizer, ILegioImageCropper, ILegioImageTransformer, ILegioImageFilter), FormatDetector for secure image format detection, and enums (LegioImageFormat, LegioScaleMode, LegioResizeQuality, LegioEncodingQuality, LegioTransformType, LegioFilterType, LegioImageInfo). Use this package to reference core types without bringing in image processing dependencies. Supports .NET 6.0, 7.0, 8.0, 9.0, and 10.0.
+      Core interfaces, enums, and base types for LegioSoft.Imaging. Extremely lightweight library containing only shared types (ILegioImageEncoder, ILegioImageDecoder, ILegioImageResizer, ILegioImageCropper, ILegioImageTransformer, ILegioImageFilter), FormatDetector for secure image format detection, and enums (LegioImageFormat, LegioScaleMode, LegioAnchor, LegioImageOrientation, LegioResizeQuality, LegioEncodingQuality, LegioTransformType, LegioFilterType) plus LegioImageInfo. Use this package to reference core types without bringing in image processing dependencies. Supports .NET 6.0, 7.0, 8.0, 9.0, and 10.0.
     </Description>
     <PackageTags>image;processing;core;interfaces;enums;base-types;shared-types;contracts;abstractions;types;metadata;format-detection;security;validation</PackageTags>
     <PackageReleaseNotes>
-      Initial release of LegioSoft.Imaging.Core.
+      1.1.0
+      - LegioScaleMode.Pad (fit, then place on a background canvas)
+      - LegioAnchor enum (kept region for Fill, placement for Pad)
+      - LegioImageOrientation enum (EXIF orientations 1-8)
+      - LegioImageInfo.Orientation, OrientationSwapsDimensions, UprightWidth, UprightHeight
+      - LegioResizeQuality levels documented
 
-      Features:
-      - FormatDetector for secure image format detection with validation
-      - ILegioImageEncoder and ILegioImageDecoder interfaces for encoding/decoding
-      - ILegioImageResizer for resize operations
-      - ILegioImageCropper for crop operations
-      - ILegioImageTransformer for rotate/flip operations
-      - ILegioImageFilter for filter operations (grayscale, sepia, blur, sharpen)
-      - LegioImageFormat enum (PNG, JPEG, WebP, BMP, GIF)
-      - LegioScaleMode enum (Fit, Fill, Stretch)
-      - LegioResizeQuality enum (Low, Medium, High, Maximum)
-      - LegioEncodingQuality enum (0-100 quality levels)
-      - LegioImageInfo class for image metadata
-      - Support for .NET 6.0, 7.0, 8.0, 9.0, and 10.0
+      1.0.x
+      - FormatDetector, encoder/decoder/resizer/cropper/transformer/filter interfaces, enums, LegioImageInfo
     </PackageReleaseNotes>
   </PropertyGroup>
 

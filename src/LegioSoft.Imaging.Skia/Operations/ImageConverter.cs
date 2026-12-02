@@ -7,7 +7,7 @@ internal static class ImageConverter
 {
     public static byte[] Convert(byte[] imageData, LegioImageFormat targetFormat, int quality = 75)
     {
-        var bitmap = ImageLoader.LoadBitmap(imageData);
+        using var bitmap = ImageLoader.LoadBitmap(imageData);
         return ImageSaver.SaveBitmap(bitmap, targetFormat, quality);
     }
 }
