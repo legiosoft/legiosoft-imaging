@@ -101,6 +101,68 @@ public class SampledDecodeTests
         }
     }
 
+    /// <summary>
+    /// Crop at x = 500 decoded at 3/8 starts at reduced x = 187.5, between two pixels. The crop must not be
+    /// trimmed to whole reduced pixels, or everything inside it shifts by up to half a reduced pixel.
+    /// </summary>
+    [Theory]
+    [InlineData(500, 300, 700)]
+    [InlineData(501, 299, 1100)]
+    [InlineData(333, 77, 900)]
+    public void CropResize_NonGridAlignedCrop_KeepsEdgePosition(int cropX, int cropY, int edgeX)
+    {
+        using var source = TestImages.CreateVerticalEdge(2400, 1600, edgeX);
+        var jpeg = TestImages.Encode(source, SKEncodedImageFormat.Jpeg, 100);
+
+        LegioImageBuilder Chain(LegioImageBuilder builder) =>
+            builder.Crop(cropX, cropY, 1000, 1000).Resize(375, 375, LegioScaleMode.Stretch);
+
+        using var full = FullDecode(jpeg, Chain);
+        using var fused = ReducedDecode(jpeg, Chain);
+
+        var expected = (edgeX - cropX) * 0.375;
+        for (var y = 20; y < 360; y += 50)
+        {
+            var fullEdge = TestImages.EdgePositionInRow(full, y);
+            var fusedEdge = TestImages.EdgePositionInRow(fused, y);
+            Assert.True(Math.Abs(fullEdge - expected) < 0.15, $"full decode edge {fullEdge:F3}, expected {expected:F3}");
+            Assert.True(Math.Abs(fusedEdge - expected) < 0.15, $"fused crop edge {fusedEdge:F3}, expected {expected:F3}");
+        }
+    }
+
+    [Fact]
+    public void CropResize_NonGridAlignedJpeg_DoesNotSampleOutsideCrop()
+    {
+        using var source = new SKBitmap(new SKImageInfo(384, 384, SKImageInfo.PlatformColorType, SKAlphaType.Opaque));
+        source.Erase(SKColors.Black);
+        using (var canvas = new SKCanvas(source))
+        using (var paint = new SKPaint { Color = SKColors.White })
+            canvas.DrawRect(71, 0, 242, 384, paint);
+
+        var jpeg = TestImages.Encode(source, SKEncodedImageFormat.Jpeg, 100);
+        using var result = LegioImageBuilder.Load(jpeg).Crop(71, 55, 242, 240)
+            .Resize(30, 30, LegioScaleMode.Stretch).ToBitmap();
+
+        Assert.Equal(SKColors.White, result.GetPixel(0, 15));
+        Assert.Equal(SKColors.White, result.GetPixel(29, 15));
+    }
+
+    [Fact]
+    public void GetContentScale_TinyJpeg_UsesTheLargestNumeratorForASize()
+    {
+        using var source = TestImages.CreateDetailed(5, 3);
+        using var codec = ImageLoader.CreateCodec(TestImages.Encode(source, SKEncodedImageFormat.Jpeg));
+
+        for (var n = 1; n <= 8; n++)
+        {
+            var size = codec.GetScaledDimensions(n / 8f);
+            var largest = Enumerable.Range(1, 8).Last(k => (5 * k + 7) / 8 == size.Width && (3 * k + 7) / 8 == size.Height);
+            var (scaleX, scaleY) = ImageLoader.GetContentScale(codec, size);
+            Assert.Equal(largest / 8f, scaleX);
+            Assert.Equal(largest / 8f, scaleY);
+        }
+    }
+
     [Fact]
     public void FusedCropResize_DoesNotSampleOutsideTheCrop_Png()
     {

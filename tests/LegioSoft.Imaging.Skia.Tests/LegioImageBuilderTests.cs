@@ -112,6 +112,8 @@ public class LegioImageBuilderTests
 
         Assert.Throws<ArgumentException>(() => builder.Scale(0));
         Assert.Throws<ArgumentException>(() => builder.Scale(-0.5));
+        Assert.Throws<ArgumentException>(() => builder.Scale(double.NaN));
+        Assert.Throws<ArgumentException>(() => builder.Scale(double.PositiveInfinity));
     }
 
     [Fact]

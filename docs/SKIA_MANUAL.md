@@ -164,12 +164,12 @@ using SKBitmap bitmap = builder.ToBitmap();      // caller owns and disposes
 using SKImage image = builder.ToImage();         // caller owns and disposes
 ```
 
-Ownership rule for `Apply`: the builder owns the bitmap passed in and disposes it after the call unless the function returns that same instance; the returned bitmap becomes owned by the builder. Never return null. The bitmap passed in is 32-bit, premultiplied (or opaque), sRGB.
+Ownership rule for `Apply`: the builder owns the bitmap passed in and disposes it after the call unless the function returns that same instance; the returned bitmap becomes owned by the builder. The callback must return a bitmap. The pipeline starts with a 32-bit sRGB bitmap, with premultiplied alpha or opaque pixels.
 
 ## Colors
 
 - Images are decoded into **sRGB**. Embedded ICC profiles (Display P3 from iPhones, Adobe RGB, ...) are converted, so colors stay correct.
-- Every intermediate bitmap stays sRGB; a bitmap returned by `Apply` in another color space is converted when encoded.
+- Built-in operations preserve the working color space. A bitmap supplied by `Apply` can carry a different color space through later operations and into `ToBitmap()` or `ToImage()`. Encoding converts the result to sRGB.
 - Output is sRGB without an embedded ICC profile (untagged means sRGB everywhere; saves about 0.5 KB per file).
 
 ## Save
@@ -195,14 +195,14 @@ Every terminal call (`Save`, `SaveAs`, `SaveAsStream`, `ToBitmap`, `ToImage`) ru
 
 When the chain starts with `AutoOrient`/`Rotate`/`Flip` steps, one `Crop` and/or a resize, that part runs as a single step:
 
-- JPEG and WebP images are decoded directly at the smallest codec-supported size (JPEG: n/8 steps) that is still at least as large as the resize output. A 12 MP phone photo resized to 640 px is decoded at 1/4 size, which is several times faster and uses a fraction of the memory. The image is never decoded below the target size; if a reduced decode fails, the full image is decoded instead.
+- JPEG and WebP images can be decoded directly at the smallest codec-supported size that covers the resize output. JPEG supports scale factors in eighths. A 12 MP phone photo resized to 640 px can be decoded at 1/4 size. The builder uses the full decode if the codec cannot produce the chosen size or a crop edge would split a reduced pixel.
 - The crop and resize are mapped back to the stored orientation, so only the needed region is resampled and the rotation runs on the small result. With rotate/orient + crop and no resize, only the crop is copied and rotated.
 - A crop followed by a resize is one resampling pass that never samples outside the crop.
 
 Put the resize first to benefit:
 
 ```csharp
-// Fast: reduced decode, then crop + resize in one pass
+// Crop and resize in one pass, with reduced decoding when the crop aligns
 LegioImageBuilder.Load(photo).AutoOrient().Crop(x, y, size, size).Resize(1080, 1080, LegioScaleMode.Stretch)
 
 // Slower: the grayscale runs on the full-size image
@@ -291,7 +291,9 @@ var builder = LegioImageBuilder.Load(upload, limits);   // reads only the header
 | `InvalidOperationException` | an image that cannot be decoded, exceeds the size limits or `LegioImageLimits`, cannot be allocated or encoded, or an `Apply` callback that returns null |
 | `FileNotFoundException` | `Load(path)` with a missing file |
 
-`Save(path)` encodes in memory first, so a failure never leaves an empty or partial file.
+`Save(path)` finishes processing and encoding before opening the destination. An I/O failure during the write can still leave a partial file.
+
+Decoding throws `InvalidOperationException` when Skia reports incomplete or corrupt input. JPEG decoding also checks that the compressed data is large enough for the declared dimensions. Skia can still accept some damaged files, such as a PNG missing its end chunk or a truncated JPEG with an end marker and enough remaining data to pass the size check. `GetInfo()` and `Load(..., limits)` read image headers. The JPEG data check runs when decoding pixels.
 
 ## Upgrading from 1.0.x
 

@@ -70,6 +70,19 @@ public class LimitsAndSaveTests
     }
 
     [Fact]
+    public void Limits_Default_IsNotShared()
+    {
+        var limits = LegioImageLimits.Default;
+        limits.MaxWidth = 10;
+        limits.MaxPixels = 10;
+
+        Assert.NotSame(limits, LegioImageLimits.Default);
+        Assert.Equal(16384, LegioImageLimits.Default.MaxWidth);
+        Assert.Equal(512L * 1024 * 1024 / 4, LegioImageLimits.Default.MaxPixels);
+        Assert.NotNull(LegioImageBuilder.Load(Png(300, 200), LegioImageLimits.Default));
+    }
+
+    [Fact]
     public void BitmapFactory_OversizedOrUnallocatable_ThrowsInvalidOperationException()
     {
         Assert.Throws<InvalidOperationException>(() =>

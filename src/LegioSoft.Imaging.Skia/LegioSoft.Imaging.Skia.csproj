@@ -21,7 +21,9 @@
         crop + resize fused into one pass that clamps at the crop edge; rotate/orient + crop copies only the crop
       - LegioImageLimits and Load(..., limits) to reject oversized images from the header; all allocations are
         checked against 16,384 px / 512 MB and fail with InvalidOperationException
-      - Save(path) encodes in memory first (no empty/partial files on failure)
+      - Save(path) finishes processing and encoding before opening the destination
+      - Decoding throws InvalidOperationException for codec-reported failures; JPEGs are also checked for
+        compressed data that is too short for the declared dimensions
       - AutoOrient() for all 8 EXIF orientations; GetInfo() reports orientation and upright size
       - Color management: decoded into sRGB (P3/Adobe RGB converted), sRGB kept on all intermediates and output
       - Blur(float sigma) 0.1-250 with clamped edges and a fast path for large sigmas; Blur(int) now 1-100

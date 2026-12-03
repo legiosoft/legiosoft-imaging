@@ -209,7 +209,14 @@ internal static class ImageResizer
             if (bounds.Width <= 0 || bounds.Height <= 0)
                 throw new ArgumentException("Resize region is outside the image", nameof(plan));
 
-            sourceRect = SKRect.Intersect(sourceRect, bounds);
+            // Keep the fractional source rectangle as planned. It only gets clamped to the bounds where it pokes
+            // out (rounding noise, or a source rectangle that really extends past the image); a rectangle inside
+            // the bounds is never trimmed, so sub-pixel crop edges stay where they are.
+            sourceRect = new SKRect(
+                Math.Max(sourceRect.Left, bounds.Left),
+                Math.Max(sourceRect.Top, bounds.Top),
+                Math.Min(sourceRect.Right, bounds.Right),
+                Math.Min(sourceRect.Bottom, bounds.Bottom));
             if (sourceRect.Width <= 0 || sourceRect.Height <= 0)
                 throw new ArgumentException("Resize region is outside the image", nameof(plan));
 
@@ -248,7 +255,7 @@ internal static class ImageResizer
             try
             {
                 using var canvas = new SKCanvas(result);
-                if (!plan.CoversCanvas)
+                if (!plan.CoversCanvas || plan.Background.Alpha != 0)
                     canvas.Clear(plan.Background);
 
                 using var image = BitmapFactory.WrapAsImage(current);

@@ -149,6 +149,21 @@ public class ResizeModeTests
         Assert.Equal(255, result.GetPixel(50, 50).Alpha);
     }
 
+    [Theory]
+    [InlineData(8)]
+    [InlineData(16)]
+    public void Pad_FillsBackgroundUnderTransparentImageWithoutLetterboxing(int size)
+    {
+        using var source = new SKBitmap(8, 8);
+        source.Erase(SKColors.Transparent);
+        source.SetPixel(4, 4, SKColors.Blue);
+        var png = TestImages.Encode(source, SKEncodedImageFormat.Png);
+
+        using var result = LegioImageBuilder.Load(png).Pad(size, size, SKColors.Green).ToBitmap();
+
+        Assert.Equal(SKColors.Green, result.GetPixel(0, 0));
+    }
+
     [Fact]
     public void Pad_DefaultBackground_BecomesWhiteInJpeg()
     {

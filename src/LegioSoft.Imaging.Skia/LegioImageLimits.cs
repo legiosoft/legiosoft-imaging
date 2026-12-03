@@ -26,7 +26,10 @@ public sealed class LegioImageLimits
     /// <summary>
     /// The library defaults: 16,384 x 16,384 pixels and 134,217,728 pixels (512 MB at 4 bytes per pixel).
     /// </summary>
-    public static LegioImageLimits Default { get; } = new();
+    /// <remarks>
+    /// Returns a new instance on every call, so changing the returned object never affects other callers.
+    /// </remarks>
+    public static LegioImageLimits Default => new();
 
     /// <summary>
     /// Largest accepted stored width in pixels. Default 16,384.

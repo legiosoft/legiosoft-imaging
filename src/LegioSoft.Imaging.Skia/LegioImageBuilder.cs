@@ -20,14 +20,14 @@ namespace LegioSoft.Imaging.Skia;
 /// <see cref="ToImage"/>); each terminal call runs the whole chain again.
 /// </para>
 /// <para>
-/// Colors: images are decoded into sRGB (embedded ICC profiles such as Display P3 or Adobe RGB are
-/// converted, not dropped), every intermediate bitmap stays sRGB, and encoded output is sRGB.
+/// Decoding converts embedded ICC profiles such as Display P3 or Adobe RGB to sRGB. Encoded output is sRGB.
+/// Custom <see cref="Apply"/> steps can supply another color space.
 /// </para>
 /// <para>
 /// Performance: a leading <see cref="AutoOrient"/>/<see cref="Rotate"/>/<see cref="Flip"/>, <see cref="Crop"/>
 /// and resize run as one step: JPEG and WebP images are decoded directly at a reduced size (never smaller than
-/// the resize output), the crop and resize are one resampling pass that clamps at the crop edge, and the
-/// rotation runs on the small result (or, without a resize, on the crop only).
+/// the resize output) when any crop aligns with the reduced pixel grid. The crop and resize are one resampling
+/// pass that clamps at the crop edge, and the rotation runs on the small result (or, without a resize, on the crop only).
 /// </para>
 /// </remarks>
 /// <example>
@@ -92,7 +92,8 @@ public class LegioImageBuilder
             throw new ArgumentNullException(nameof(limits));
 
         var builder = new LegioImageBuilder(imageData, limits);
-        using var codec = ImageLoader.CreateCodec(imageData);
+        using var stream = new MemoryStream(imageData, writable: false);
+        using var codec = ImageLoader.CreateCodec(stream);
         limits.Validate(codec);
         return builder;
     }
@@ -341,17 +342,17 @@ public class LegioImageBuilder
     /// <param name="factor">Scale multiplier. 1.0 = original size, 0.5 = half size.</param>
     /// <param name="quality">Resize quality level. Defaults to High.</param>
     /// <returns>This builder for method chaining.</returns>
-    /// <exception cref="ArgumentException">Thrown when factor is not positive.</exception>
+    /// <exception cref="ArgumentException">Thrown when factor is non-finite or non-positive.</exception>
     public LegioImageBuilder Scale(double factor, LegioResizeQuality quality = LegioResizeQuality.High)
     {
-        if (factor <= 0)
-            throw new ArgumentException("Scale factor must be positive", nameof(factor));
+        if (!double.IsFinite(factor) || factor <= 0)
+            throw new ArgumentException("Scale factor must be finite and positive", nameof(factor));
 
         _operations.Add(new ResizeOperation(
             (sourceWidth, sourceHeight) =>
             {
-                var newWidth = Math.Max(1, (int)(sourceWidth * factor));
-                var newHeight = Math.Max(1, (int)(sourceHeight * factor));
+                var newWidth = (int)Math.Clamp(sourceWidth * factor, 1, int.MaxValue);
+                var newHeight = (int)Math.Clamp(sourceHeight * factor, 1, int.MaxValue);
                 return ResizePlan.Stretch(sourceWidth, sourceHeight, newWidth, newHeight);
             },
             quality));
@@ -558,8 +559,8 @@ public class LegioImageBuilder
     /// to either after the call, and never return null.
     /// </para>
     /// <para>
-    /// The input is a 32-bit sRGB bitmap (premultiplied, or opaque). Returning a bitmap in another color
-    /// space is allowed; it is converted to sRGB when encoded.
+    /// The pipeline starts with a 32-bit sRGB bitmap (premultiplied or opaque). Later steps receive the bitmap
+    /// returned by the callback. If it has another color space, encoding converts it to sRGB.
     /// </para>
     /// </remarks>
     /// <example>
@@ -661,7 +662,7 @@ public class LegioImageBuilder
 
         var targetFormat = format ?? ImageSaver.FormatFromExtension(filePath) ?? _format;
 
-        // Encode completely before touching the file, so a failure never leaves an empty or partial file.
+        // Encode completely before touching the file so processing or encoding failures preserve it.
         var data = SaveAs(targetFormat, quality);
         File.WriteAllBytes(filePath, data);
     }
@@ -684,9 +685,10 @@ public class LegioImageBuilder
     /// <summary>
     /// Executes all operations and returns the processed bitmap without encoding it.
     /// </summary>
-    /// <returns>A 32-bit sRGB bitmap. The caller owns it and must dispose it.</returns>
+    /// <returns>The processed bitmap. The caller owns it and must dispose it.</returns>
     /// <remarks>
-    /// Use this to hand the result to other SkiaSharp code without a PNG round-trip.
+    /// Use this to hand the result to other SkiaSharp code without a PNG round-trip. The result retains the
+    /// processed bitmap's color type and color space, including any supplied by <see cref="Apply"/>.
     /// </remarks>
     /// <exception cref="ArgumentException">Thrown when an operation's parameters do not fit the image (for
     /// example a crop outside it).</exception>
@@ -701,7 +703,7 @@ public class LegioImageBuilder
     /// <summary>
     /// Executes all operations and returns the processed result as an immutable image without encoding it.
     /// </summary>
-    /// <returns>A raster sRGB image. The caller owns it and must dispose it.</returns>
+    /// <returns>A raster image in the processed bitmap's color space. The caller owns it and must dispose it.</returns>
     /// <exception cref="ArgumentException">Thrown when an operation's parameters do not fit the image (for
     /// example a crop outside it).</exception>
     /// <exception cref="InvalidOperationException">Thrown when the image cannot be decoded, exceeds the size
@@ -732,6 +734,7 @@ public class LegioImageBuilder
     {
         using var codec = ImageLoader.CreateCodec(_imageData);
         _limits?.Validate(codec);
+        ImageLoader.ValidateJpegBeforeDecode(codec, _imageData);
         var context = new ProcessingContext(codec.EncodedOrigin);
 
         var currentBitmap = RunLeadingOperations(codec, context, out var firstPending);
@@ -761,8 +764,8 @@ public class LegioImageBuilder
     /// <list type="bullet">
     /// <item><description>The crop and resize are mapped back into the stored orientation, so only the needed
     /// region is resampled and the rotation runs on the small result.</description></item>
-    /// <item><description>When the resize reduces the image, JPEG/WebP are decoded at a reduced size that still
-    /// covers the output (exact n/8 content scale for JPEG).</description></item>
+    /// <item><description>JPEG and WebP can be decoded at a reduced size that still covers the output when
+    /// the crop aligns with the reduced pixel grid.</description></item>
     /// <item><description>A crop is extracted exactly, so resampling clamps at the crop edge instead of reading
     /// pixels outside it.</description></item>
     /// </list>
@@ -837,15 +840,18 @@ public class LegioImageBuilder
 
         SKBitmap bitmap;
         var scaledSize = ImageLoader.ChooseScaledSize(codec, plan.MaxScale);
-        if (scaledSize is { } size)
+        var scale = scaledSize is { } candidate ? ImageLoader.GetContentScale(codec, candidate) : (X: 1f, Y: 1f);
+        var scaledClamp = scaledSize.HasValue && storedClamp is { } clamp
+            ? GetAlignedCrop(clamp, scale.X, scale.Y)
+            : null;
+
+        if (scaledSize is { } size && (storedClamp == null || scaledClamp.HasValue))
         {
             bitmap = ImageLoader.DecodeReducedOrFull(codec, size, out var reduced);
             if (reduced)
             {
-                var (scaleX, scaleY) = ImageLoader.GetContentScale(codec, size);
-                storedPlan = storedPlan.ScaleSource(scaleX, scaleY);
-                if (storedClamp is { } clamp)
-                    storedClamp = ScaleClamp(clamp, scaleX, scaleY, bitmap.Width, bitmap.Height);
+                storedPlan = storedPlan.ScaleSource(scale.X, scale.Y);
+                storedClamp = scaledClamp;
             }
         }
         else
@@ -907,15 +913,14 @@ public class LegioImageBuilder
     }
 
     /// <summary>
-    /// Scales a crop rectangle onto a reduced decode, rounding each edge to the nearest pixel boundary.
+    /// Maps a crop to a reduced decode when every edge lands on a whole-pixel boundary.
     /// </summary>
-    private static SKRectI ScaleClamp(SKRectI clamp, float scaleX, float scaleY, int width, int height)
+    private static SKRectI? GetAlignedCrop(SKRectI crop, float scaleX, float scaleY)
     {
-        var left = Math.Clamp((int)Math.Round(clamp.Left * scaleX), 0, width - 1);
-        var top = Math.Clamp((int)Math.Round(clamp.Top * scaleY), 0, height - 1);
-        var right = Math.Clamp((int)Math.Round(clamp.Right * scaleX), left + 1, width);
-        var bottom = Math.Clamp((int)Math.Round(clamp.Bottom * scaleY), top + 1, height);
-        return new SKRectI(left, top, right, bottom);
+        // A reduced pixel split by an edge can already contain color from outside the crop.
+        var scaled = new SKRect(crop.Left * scaleX, crop.Top * scaleY, crop.Right * scaleX, crop.Bottom * scaleY);
+        var aligned = SKRectI.Round(scaled);
+        return scaled == (SKRect)aligned ? aligned : null;
     }
 
     private static SKBitmap Orient(SKBitmap bitmap, List<SKEncodedOrigin> origins)

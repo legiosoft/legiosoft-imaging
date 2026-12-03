@@ -39,7 +39,7 @@ internal readonly struct ResizePlan
     public SKRect DestRect { get; }
 
     /// <summary>
-    /// Fill for the canvas area outside <see cref="DestRect"/> (Pad only).
+    /// Color of the canvas beneath the image (Pad only).
     /// </summary>
     public SKColor Background { get; }
 
@@ -66,7 +66,7 @@ internal readonly struct ResizePlan
     /// Whether executing the plan on a bitmap of this size would return the same pixels.
     /// </summary>
     public bool IsIdentity(int sourceWidth, int sourceHeight) =>
-        CanvasWidth == sourceWidth && CanvasHeight == sourceHeight &&
+        Background.Alpha == 0 && CanvasWidth == sourceWidth && CanvasHeight == sourceHeight &&
         SourceRect == SKRect.Create(sourceWidth, sourceHeight) &&
         DestRect == SKRect.Create(sourceWidth, sourceHeight);
 

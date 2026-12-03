@@ -61,6 +61,7 @@ internal static class ImageLoader
     public static SKBitmap LoadBitmap(byte[] imageData)
     {
         using var codec = CreateCodec(imageData);
+        ValidateJpegBeforeDecode(codec, imageData);
         return Decode(codec);
     }
 
@@ -70,16 +71,29 @@ internal static class ImageLoader
     /// <param name="imageData">Encoded image data.</param>
     /// <returns>A codec that owns a copy of the data. Caller is responsible for disposal.</returns>
     /// <exception cref="ArgumentException">Thrown when imageData is null or empty.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the data is not a decodable image.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the image header cannot be read.</exception>
     internal static SKCodec CreateCodec(byte[] imageData)
     {
         if (imageData == null || imageData.Length == 0)
             throw new ArgumentException("Image data cannot be null or empty", nameof(imageData));
 
         using var data = SKData.CreateCopy(imageData);
-        return SKCodec.Create(data)
-               ?? throw new InvalidOperationException(
-                   "Unable to decode image data. Unsupported format or corrupted file.");
+        return SKCodec.Create(data) ?? throw UnreadableImage();
+    }
+
+    internal static SKCodec CreateCodec(Stream stream) =>
+        SKCodec.Create(new SKManagedStream(stream, disposeManagedStream: false)) ?? throw UnreadableImage();
+
+    private static InvalidOperationException UnreadableImage() =>
+        new("Unable to decode image data. Unsupported format or corrupted file.");
+
+    internal static void ValidateJpegBeforeDecode(SKCodec codec, ReadOnlySpan<byte> imageData)
+    {
+        if (codec.EncodedFormat != SKEncodedImageFormat.Jpeg)
+            return;
+
+        ValidateImageDimensions(codec.Info);
+        JpegIntegrity.Validate(imageData);
     }
 
     /// <summary>
@@ -118,12 +132,13 @@ internal static class ImageLoader
 
         try
         {
-            using var codec = SKCodec.Create(stream);
-            if (codec == null)
-                throw new InvalidOperationException(
-                    "Unable to decode image data. Unsupported format or corrupted file.");
+            if (canSeek)
+                return DecodeSeekableStream(stream);
 
-            return Decode(codec);
+            using var buffer = new MemoryStream();
+            stream.CopyTo(buffer);
+            buffer.Position = 0;
+            return DecodeSeekableStream(buffer);
         }
         finally
         {
@@ -141,6 +156,32 @@ internal static class ImageLoader
                 }
             }
         }
+    }
+
+    private static SKBitmap DecodeSeekableStream(Stream stream)
+    {
+        using var codec = CreateCodec(stream);
+        if (codec.EncodedFormat == SKEncodedImageFormat.Jpeg)
+        {
+            ValidateImageDimensions(codec.Info);
+
+            if (stream is MemoryStream memory && memory.TryGetBuffer(out var bytes))
+            {
+                JpegIntegrity.Validate(bytes.AsSpan());
+            }
+            else
+            {
+                // Keep Skia's read position while inspecting the encoded JPEG.
+                var codecPosition = stream.Position;
+                stream.Position = 0;
+                using var buffer = new MemoryStream();
+                stream.CopyTo(buffer);
+                stream.Position = codecPosition;
+                JpegIntegrity.Validate(buffer.GetBuffer().AsSpan(0, (int)buffer.Length));
+            }
+        }
+
+        return Decode(codec);
     }
 
     /// <summary>
@@ -176,10 +217,7 @@ internal static class ImageLoader
             var result = codec.GetPixels(info, bitmap.GetPixels());
 
             if (result != SKCodecResult.Success)
-            {
-                throw new InvalidOperationException(
-                    $"Failed to decode image: Codec returned {result}");
-            }
+                throw new ImageDecodeException(result);
         }
         catch
         {
@@ -191,8 +229,9 @@ internal static class ImageLoader
     }
 
     /// <summary>
-    /// Decodes at a reduced size, falling back to a full-size decode when the codec cannot produce that size
-    /// (some codecs or files, e.g. unusual WebP variants, reject scaled decoding).
+    /// Decodes at a reduced size, falling back to a full-size decode only when the codec cannot produce that
+    /// size (InvalidScale, InvalidConversion, InvalidParameters, Unimplemented). Incomplete or corrupt data is
+    /// never retried and throws.
     /// </summary>
     /// <param name="codec">Codec to decode from.</param>
     /// <param name="size">Reduced size from <see cref="ChooseScaledSize"/>.</param>
@@ -206,8 +245,13 @@ internal static class ImageLoader
             reduced = true;
             return bitmap;
         }
-        catch (InvalidOperationException)
+        catch (ImageDecodeException ex) when (ex.Result is SKCodecResult.InvalidScale
+                                                    or SKCodecResult.InvalidConversion
+                                                    or SKCodecResult.InvalidParameters
+                                                    or SKCodecResult.Unimplemented)
         {
+            // The codec cannot produce this size; any other failure (incomplete or corrupt data) is rethrown
+            // so a broken file is never masked by the fallback.
             reduced = false;
             return Decode(codec);
         }
@@ -225,7 +269,8 @@ internal static class ImageLoader
         var full = codec.Info.Size;
         if (codec.EncodedFormat == SKEncodedImageFormat.Jpeg)
         {
-            for (var numerator = 1; numerator <= 8; numerator++)
+            // Several numerators can give the same size for tiny images; Skia uses the largest, so match it.
+            for (var numerator = 8; numerator >= 1; numerator--)
             {
                 if (CeilDiv(full.Width * (long)numerator, 8) == size.Width &&
                     CeilDiv(full.Height * (long)numerator, 8) == size.Height)
@@ -381,4 +426,19 @@ internal static class ImageLoader
             _ => $"{bytes} bytes"
         };
     }
+}
+
+/// <summary>
+/// Thrown when the codec does not decode an image completely (any result other than
+/// <see cref="SKCodecResult.Success"/>, including incomplete input).
+/// </summary>
+internal sealed class ImageDecodeException : InvalidOperationException
+{
+    public ImageDecodeException(SKCodecResult result)
+        : base($"The image is incomplete or corrupted: the codec returned {result}.")
+    {
+        Result = result;
+    }
+
+    public SKCodecResult Result { get; }
 }
